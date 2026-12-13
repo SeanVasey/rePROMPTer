@@ -1,6 +1,13 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import OpenAI from 'openai';
+import {
+  DEFAULT_REASONING_EFFORT,
+  DEFAULT_MAX_TOKENS,
+  completeOpenAICompatible,
+  openAIModelConfig,
+  shouldUseDirectFallback,
+} from './openai-config.js';
 
 // --- Validation ---
 
@@ -21,9 +28,8 @@ const MODEL_MAP = {
   },
   'chatgpt-5': {
     provider: 'openai',
-    modelId: 'chatgpt-4o-latest',
-    gatewayModelId: 'openai/gpt-5-mini',
-    displayName: 'OpenAI ChatGPT-5.2',
+    // modelId / gatewayModelId / displayName are resolved per request
+    // from OPENAI_MODEL (see resolveTargetConfig). Do not snapshot at import.
   },
   'gemini-3': {
     provider: 'google',
@@ -43,6 +49,17 @@ const MODE_MAP = {
 const MAX_PROMPT_LENGTH = 50_000;
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB
 const AI_GATEWAY_BASE_URL = process.env.AI_GATEWAY_BASE_URL || 'https://ai-gateway.vercel.sh/v1';
+
+/** Resolve per request so OPENAI_MODEL changes apply on a warm isolate. */
+function resolveTargetConfig(targetModel, env = process.env) {
+  const base = MODEL_MAP[targetModel];
+  if (!base) return null;
+  if (targetModel === 'chatgpt-5') {
+    return { ...base, ...openAIModelConfig(env.OPENAI_MODEL) };
+  }
+  return base;
+}
+
 
 /** Detect MIME type from base64 data URI magic bytes. */
 function detectMimeType(dataUri) {
@@ -116,13 +133,29 @@ async function callAIGateway(systemPrompt, userPrompt, imageData, modelConfig) {
     baseURL: AI_GATEWAY_BASE_URL,
   });
 
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: buildOpenAIUserContent(userPrompt, imageData) },
+  ];
+
+  // reasoning_effort and the empty/length retry-then-502 path are OpenAI-only.
+  // Claude and Gemini keep the prior gateway shape: max_tokens, no reasoning field,
+  // empty content returns '' and can fall through to the provider SDK.
+  if (modelConfig.provider === 'openai') {
+    const result = await completeOpenAICompatible(client.chat.completions.create.bind(client.chat.completions), {
+      model: modelConfig.gatewayModelId,
+      tokenField: 'max_tokens',
+      maxTokens: DEFAULT_MAX_TOKENS,
+      reasoningEffort: DEFAULT_REASONING_EFFORT,
+      messages,
+    });
+    return result.text;
+  }
+
   const response = await client.chat.completions.create({
     model: modelConfig.gatewayModelId,
     max_tokens: 4096,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: buildOpenAIUserContent(userPrompt, imageData) },
-    ],
+    messages,
   });
 
   return response.choices[0]?.message?.content ?? '';
@@ -157,16 +190,18 @@ async function callOpenAI(systemPrompt, userPrompt, imageData, modelConfig) {
   const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const userContent = buildOpenAIUserContent(userPrompt, imageData);
 
-  const response = await client.chat.completions.create({
+  const result = await completeOpenAICompatible(client.chat.completions.create.bind(client.chat.completions), {
     model: modelConfig.modelId,
-    max_tokens: 4096,
+    tokenField: 'max_completion_tokens',
+    maxTokens: DEFAULT_MAX_TOKENS,
+    reasoningEffort: DEFAULT_REASONING_EFFORT,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userContent },
     ],
   });
 
-  return response.choices[0]?.message?.content ?? '';
+  return result.text;
 }
 
 async function callGoogle(systemPrompt, userPrompt, imageData, modelConfig) {
@@ -222,7 +257,7 @@ export default async function handler(req, res) {
       }
     }
 
-    const modelConfig = MODEL_MAP[targetModel];
+    const modelConfig = resolveTargetConfig(targetModel);
     const modeConfig = MODE_MAP[mode];
     const systemPrompt = buildSystemPrompt(modelConfig, modeConfig);
 
@@ -236,12 +271,24 @@ export default async function handler(req, res) {
     }
 
     let enhancedPrompt;
+    let route;
+    const allowDirectFallback = shouldUseDirectFallback();
     if (gatewayEnabled) {
       try {
         enhancedPrompt = await callAIGateway(systemPrompt, prompt, image, modelConfig);
+        route = 'gateway';
       } catch (gatewayError) {
-        console.warn('AI Gateway failed, attempting provider fallback:', gatewayError.message);
-        if (!providerKeyAvailable) {
+        console.warn('AI Gateway failed:', gatewayError.message);
+        // Empty / length / no_choice must never bill a second provider path,
+        // even when direct fallback is on (the default).
+        if (gatewayError.reason) {
+          return res.status(502).json({
+            error: gatewayError.message,
+            reason: gatewayError.reason,
+            route: 'gateway',
+          });
+        }
+        if (!allowDirectFallback || !providerKeyAvailable) {
           throw gatewayError;
         }
       }
@@ -251,21 +298,27 @@ export default async function handler(req, res) {
       switch (modelConfig.provider) {
         case 'anthropic':
           enhancedPrompt = await callAnthropic(systemPrompt, prompt, image, modelConfig);
+          route = 'anthropic';
           break;
         case 'openai':
           enhancedPrompt = await callOpenAI(systemPrompt, prompt, image, modelConfig);
+          route = 'openai';
           break;
         case 'google':
           enhancedPrompt = await callGoogle(systemPrompt, prompt, image, modelConfig);
+          route = 'google';
           break;
         default:
           return res.status(400).json({ error: 'Unknown provider.' });
       }
     }
 
-    return res.status(200).json({ enhancedPrompt });
+    return res.status(200).json({ enhancedPrompt, route });
   } catch (err) {
     console.error('Enhance API error:', err);
+    if (err.reason) {
+      return res.status(502).json({ error: err.message, reason: err.reason });
+    }
     return res.status(500).json({ error: 'An error occurred while enhancing the prompt.' });
   }
 }

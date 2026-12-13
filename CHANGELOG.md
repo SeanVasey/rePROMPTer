@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The existing `chatgpt-5` target now routes to GPT-6.1 Terra (`openai/gpt-6.1-terra` on AI Gateway; `gpt-6.1-terra` on the direct OpenAI path), replacing `openai/gpt-5-mini` ahead of the Dec 11, 2026 shutdown. `OPENAI_MODEL` (allowlist: `gpt-6.1-terra`, `gpt-6-luna`) is resolved per request. Empty or `finish_reason=length` gateway completions return 502 and do not bill the direct path, even when fallback is on. `AI_GATEWAY_FALLBACK=false` forces the gateway path for smoke tests. The success payload adds an additive `route` field.
+
 ## [2.4.3] - 2026-06-12
 
 ### Fixed

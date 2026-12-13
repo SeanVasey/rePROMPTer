@@ -42,7 +42,7 @@ describe('App', () => {
     expect(options).toHaveLength(4);
     expect(options[0]!.textContent).toBe('Anthropic Claude Sonnet 4.6');
     expect(options[1]!.textContent).toBe('Anthropic Claude Haiku 4.5');
-    expect(options[2]!.textContent).toBe('OpenAI ChatGPT-5.2');
+    expect(options[2]!.textContent).toBe('OpenAI GPT-6.1 Terra');
     expect(options[3]!.textContent).toBe('Google Gemini 3.0 Pro');
   });
 

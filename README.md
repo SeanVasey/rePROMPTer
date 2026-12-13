@@ -22,7 +22,7 @@
 ## Features
 
 - **Multi-mode optimization** — Four distinct modes (Enhance, Expand, Clarify, Rewrite) that each transform prompts differently
-- **Four-model targeting** — Output adapts to: Anthropic Claude Sonnet 4.6, Anthropic Claude Haiku 4.5, OpenAI ChatGPT-5.2, or Google Gemini 3.0 Pro
+- **Four-model targeting** — Output adapts to: Anthropic Claude Sonnet 4.6, Anthropic Claude Haiku 4.5, OpenAI GPT-6.1 Terra, or Google Gemini 3.0 Pro
 - **Image context** — Upload reference images (PNG, JPEG, GIF, WebP; 5 MB max) to provide visual context during optimization
 - **Secure zero-trust architecture** — API keys never reach the browser; all AI calls route through Vercel serverless functions
 - **Installable PWA** — Add to home screen on mobile (iOS/Android) or desktop for an app-like experience with offline shell caching
@@ -51,7 +51,7 @@ All modes return **only** the optimized prompt text — no commentary, labels, o
 |-------------|----------|------------------|---------------|
 | Anthropic Claude Sonnet 4.6 | Anthropic | `claude-sonnet-4-6-20260217` | XML tags (`<context>`, `<task>`, `<example>`) |
 | Anthropic Claude Haiku 4.5 | Anthropic | `claude-haiku-4-5-20251001` | XML tags (`<context>`, `<task>`, `<example>`) |
-| OpenAI ChatGPT-5.2 | OpenAI | `chatgpt-4o-latest` | Markdown + personas/roles |
+| OpenAI GPT-6.1 Terra | OpenAI | Gateway `openai/gpt-6.1-terra` (or `openai/gpt-6-luna`); direct fallback `gpt-6.1-terra` / `gpt-6-luna` via `OPENAI_MODEL` | Markdown + personas/roles |
 | Google Gemini 3.0 Pro | Google | `gemini-2.5-pro` | Structured headings + direct instructions |
 
 ---
